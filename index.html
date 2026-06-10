@@ -354,7 +354,7 @@ function renderBracket(){
   h+=`<div style="height:52px"></div>`;
   for(let i=0;i<2;i++){
     const [a,b]=QF_PAIRS[i];
-    h+=mnode(QF_IDS[i],"",wqf[a]||w16[a],wqf[b]||w16[b],wqf[i],`pQF(${i},0)`,`pQF(${i},1)`);
+    h+=mnode(QF_IDS[i],"",w16[a],w16[b],wqf[i],`pQF(${i},0)`,`pQF(${i},1)`);
     if(i===0) h+=`<div style="height:58px"></div>`;
   }
   h+=`<div class="b-spacer"></div></div>`;
@@ -362,7 +362,7 @@ function renderBracket(){
   // ── SF col P1 (1 match)
   h+=`<div class="b-col col-sf"><div class="b-col-header">SF</div>`;
   h+=`<div style="height:110px"></div>`;
-  h+=mnode(SF_IDS[0],"",wsf[0]||wqf[0],wsf[1]||wqf[1],wsf[0],`pSF(0,0)`,`pSF(0,1)`);
+  h+=mnode(SF_IDS[0],"",wqf[0],wqf[1],wsf[0],`pSF(0,0)`,`pSF(0,1)`);
   h+=`<div class="b-spacer"></div></div>`;
 
   // ── FINAL center col
@@ -397,7 +397,7 @@ function renderBracket(){
   // ── SF col P2 (1 match)
   h+=`<div class="b-col col-sf"><div class="b-col-header">SF</div>`;
   h+=`<div style="height:110px"></div>`;
-  h+=mnode(SF_IDS[1],"",wsf[0]?null:wqf[2],wsf[1]?null:wqf[3],wsf[1],`pSF(1,0)`,`pSF(1,1)`);
+  h+=mnode(SF_IDS[1],"",wqf[2],wqf[3],wsf[1],`pSF(1,0)`,`pSF(1,1)`);
   h+=`<div class="b-spacer"></div></div>`;
 
   // ── QF col P2 (2 matches)
