@@ -59,7 +59,7 @@ body{background:var(--bg);color:var(--text);font-family:'Segoe UI','Helvetica Ne
 .hint{color:var(--muted);font-size:11px}
 
 /* ── BRACKET ── */
-.bracket-wrap{overflow-x:auto;padding-bottom:1rem}
+.bracket-wrap{overflow-x:auto;padding-bottom:1rem;-webkit-overflow-scrolling:touch;overscroll-behavior-x:contain}
 .bracket-canvas{display:flex;align-items:stretch;gap:0;min-width:900px}
 .b-col{display:flex;flex-direction:column;flex-shrink:0}
 .b-col-header{font-family:'Impact','Arial Narrow',Arial,sans-serif;font-size:15px;color:var(--muted);letter-spacing:.08em;text-align:center;padding:6px 4px 10px;border-bottom:1px solid var(--border);margin-bottom:8px}
@@ -100,6 +100,23 @@ body{background:var(--bg);color:var(--text);font-family:'Segoe UI','Helvetica Ne
 .bronze-box{text-align:center;margin-top:8px;padding:.6rem .5rem;background:rgba(255,159,67,.05);border:1px solid rgba(255,159,67,.2);border-radius:6px}
 .bronze-title{font-size:10px;color:var(--orange);letter-spacing:.06em;text-transform:uppercase;margin-bottom:3px}
 .bronze-name{font-size:13px;font-weight:500;color:var(--orange);min-height:20px}
+
+/* ── BRACKET móvil ── */
+@media (max-width:640px){
+  .bracket-canvas{min-width:760px}
+  .b-col.col-r32{width:118px}
+  .b-col.col-r16{width:110px}
+  .b-col.col-qf{width:104px}
+  .b-col.col-sf{width:100px}
+  .b-col.col-final{width:118px}
+  .mnode{margin:3px 2px}
+  .mnode .mid{font-size:8px}
+  .mteam{padding:8px 6px;font-size:10.5px;gap:4px}
+  .mteam .mf{font-size:13px}
+  .b-col-header{font-size:13px;padding:4px 2px 8px}
+  .pw-label{font-size:11px;padding:0 3px}
+  .champ-name{font-size:1.25rem}
+}
 
 /* ── SAVE PANEL ── */
 .save-panel{max-width:620px}
@@ -233,11 +250,11 @@ function renderGroups(){
       <span class="hint">${Math.round(done/GK.length*100)}%</span>
     </div>
     <div class="prog-bar"><div class="prog-fill" style="width:${done/GK.length*100}%"></div></div>
-    <p class="hint">Elige <strong style="color:var(--p1)">1°</strong>, <strong style="color:var(--p2)">2°</strong> y <strong style="color:var(--blue)">3°</strong> de cada grupo. Los 8 mejores terceros clasifican a R32.</p>
+    <p class="hint">Elige <strong style="color:var(--p1)">1°</strong> y <strong style="color:var(--p2)">2°</strong> de cada grupo, y marca <strong style="color:var(--blue)">3°</strong> solo en los 8 grupos cuyo tercero crees que clasifica. <strong style="color:var(--blue)">Terceros: ${GK.filter(g=>third[g]).length}/8</strong></p>
   </div><div class="groups-grid">`;
   GK.forEach(g=>{
     const p=picks[g]||{};const t3=third[g]||null;
-    const done=p.first&&p.second&&t3;
+    const done=p.first&&p.second;
     h+=`<div class="gcard${done?' done':''}"><div class="ghdr"><span class="gletter">Grupo ${g}</span><span class="gok">✓ listo</span></div>`;
     G[g].forEach(t=>{
       const a1=p.first===t.n,a2=p.second===t.n,a3=t3===t.n;
@@ -260,10 +277,20 @@ function sPick(g,n,pos){
   if(third[g]===n)third[g]=null;
   clearFrom("r32");renderGroups();
 }
+const MAX_THIRDS=8;
+function thirdCount(){return GK.filter(g=>third[g]).length;}
 function sTh(g,n){
   const p=picks[g]||{};
   if(p.first===n||p.second===n)return;
-  third[g]=third[g]===n?null:n;
+  if(third[g]===n){third[g]=null;}                 // quitar
+  else if(third[g]){third[g]=n;}                   // cambiar dentro del mismo grupo
+  else{
+    if(thirdCount()>=MAX_THIRDS){
+      alert("⚠️ Ya marcaste los "+MAX_THIRDS+" mejores terceros permitidos.\n\nSolo 8 terceros clasifican a R32. Si quieres cambiar, quita primero el 3° de otro grupo.");
+      return;
+    }
+    third[g]=n;
+  }
   clearFrom("r32");renderGroups();
 }
 
@@ -294,6 +321,8 @@ function renderBracket(){
   // spacing: R32 nodes = 2 per R16, 4 per QF, 8 per SF
   // heights are controlled by padding/flex
 
+  const prevWrap=document.querySelector("#tab-bracket .bracket-wrap");
+  const prevScroll=prevWrap?prevWrap.scrollLeft:0;
   let h=`<div class="bracket-wrap"><div class="bracket-canvas">`;
 
   // Pathway 1 label
@@ -406,6 +435,8 @@ function renderBracket(){
 
   h+="</div></div>";
   document.getElementById("tab-bracket").innerHTML=h;
+  const wrap=document.querySelector("#tab-bracket .bracket-wrap");
+  if(wrap)wrap.scrollLeft=prevScroll;
 }
 
 function pR32(i,side){
@@ -512,6 +543,7 @@ async function submitPolla(){
   if(!name){setMsg("msg-err","⚠️ Escribe tu nombre arriba antes de enviar.");return;}
   const done=GK.filter(g=>picks[g]&&picks[g].first&&picks[g].second).length;
   if(done!==GK.length){setMsg("msg-err","⚠️ Completa los "+GK.length+" grupos antes de enviar.");return;}
+  if(thirdCount()!==MAX_THIRDS){setMsg("msg-err","⚠️ Debes marcar exactamente "+MAX_THIRDS+" terceros (llevas "+thirdCount()+").");return;}
   if(!champ){setMsg("msg-err","⚠️ Completa el bracket hasta elegir campeón antes de enviar.");return;}
   if(!confirm('¿Enviar tu polla como "'+name+'"?\n\n🔒 Una vez enviada NO se puede modificar.\nDespués deberás mandar el mensaje por WhatsApp al organizador.'))return;
   const d=buildData();
