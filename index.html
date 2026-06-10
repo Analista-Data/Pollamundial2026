@@ -224,11 +224,31 @@ function gp(g,p){const pk=picks[g]||{};const n=p===1?pk.first:pk.second;return n
 function gt(g){const n=third[g];return n?G[g].find(t=>t.n===n)||null:null}
 function findT(n){for(const g of GK){const t=G[g].find(t=>t.n===n);if(t)return t}return null}
 
-function resolveSpec(spec){
+// Asignación ÚNICA de los 8 terceros a los 8 cruces (emparejamiento sin repetidos)
+function thirdAssignFor(th){
+  const slots=R32.filter(fx=>fx.t2.type==="best3");
+  const groups=GK.filter(g=>th[g]);
+  const matchG={}; // grupo -> índice de slot
+  function tryK(si,seen){
+    const pools=slots[si].t2.pools;
+    for(const g of groups){
+      if(pools.indexOf(g)===-1||seen.has(g))continue;
+      seen.add(g);
+      if(matchG[g]===undefined||tryK(matchG[g],seen)){matchG[g]=si;return true;}
+    }
+    return false;
+  }
+  for(let si=0;si<slots.length;si++){tryK(si,new Set());}
+  const out={};slots.forEach(fx=>{out[fx.id]=null;});
+  for(const g in matchG){out[slots[matchG[g]].id]=g;}
+  return out;
+}
+function resolveSpec(spec,fxId){
   if(spec.type==="pos") return gp(spec.g,spec.p);
   if(spec.type==="best3"){
-    for(const g of spec.pools.split("")){const t=gt(g);if(t)return t;}
-    return null;
+    const a=thirdAssignFor(third);
+    const g=a[fxId];
+    return g&&third[g]?findT(third[g]):null;
   }
   return null;
 }
@@ -310,7 +330,7 @@ function mnode(id,short,t1,t2,w,fn1,fn2){
 
 function renderBracket(){
   // Build team data for each fixture
-  const r32teams = R32.map(fx=>({t1:resolveSpec(fx.t1),t2:resolveSpec(fx.t2)}));
+  const r32teams = R32.map(fx=>({t1:resolveSpec(fx.t1,fx.id),t2:resolveSpec(fx.t2,fx.id)}));
 
   // Pathway 1: fixtures 0-7, Pathway 2: fixtures 8-15
   // Layout columns: PW1-label | R32(0-7) | R16(0-3) | QF(0-1) | SF(0) | FINAL | SF(1) | QF(2-3) | R16(4-7) | R32(8-15) | PW2-label
@@ -440,7 +460,7 @@ function renderBracket(){
 }
 
 function pR32(i,side){
-  const {t1,t2}=({t1:resolveSpec(R32[i].t1),t2:resolveSpec(R32[i].t2)});
+  const {t1,t2}=({t1:resolveSpec(R32[i].t1,R32[i].id),t2:resolveSpec(R32[i].t2,R32[i].id)});
   const t=side===0?t1:t2;if(!t)return;
   w32[i]=t;clearFrom("r16");renderBracket();
 }
@@ -532,9 +552,13 @@ function esc(s){return String(s).replace(/[<>&"]/g,c=>({"<":"&lt;",">":"&gt;","&
 // Formato: P26.<nombre b64url>.<ts base36>.<36 dígitos de grupos>.<8 hex de bracket>
 function b64uEnc(s){return btoa(unescape(encodeURIComponent(s))).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");}
 function b64uDec(s){s=s.replace(/-/g,"+").replace(/_/g,"/");while(s.length%4)s+="=";return decodeURIComponent(escape(atob(s)));}
-function resolveSpecFor(spec,pk,th){
+function resolveSpecFor(spec,pk,th,fxId){
   if(spec.type==="pos"){const p=pk[spec.g]||{};const n=spec.p===1?p.first:p.second;return n?findT(n):null;}
-  if(spec.type==="best3"){for(const g of spec.pools.split("")){if(th[g])return findT(th[g]);}return null;}
+  if(spec.type==="best3"){
+    const a=thirdAssignFor(th);
+    const g=a[fxId];
+    return g&&th[g]?findT(th[g]):null;
+  }
   return null;
 }
 function encodePolla(d){
@@ -552,7 +576,7 @@ function encodePolla(d){
   // bracket: 1 bit por partido (0 = gana t1, 1 = gana t2)
   const bits=[];
   const w32n=d.w32||[],w16n=d.w16||[],wqfn=d.wqf||[],wsfn=d.wsf||[];
-  const r32t=R32.map(fx=>({t1:resolveSpecFor(fx.t1,pk,th),t2:resolveSpecFor(fx.t2,pk,th)}));
+  const r32t=R32.map(fx=>({t1:resolveSpecFor(fx.t1,pk,th,fx.id),t2:resolveSpecFor(fx.t2,pk,th,fx.id)}));
   r32t.forEach((m,i)=>{if(!m.t1||!m.t2||!w32n[i])throw new Error("bracket incompleto");bits.push(w32n[i]===m.t2.n?1:0);});
   R16_PAIRS.forEach((pr,i)=>{bits.push(w16n[i]===w32n[pr[1]]?1:0);});
   QF_PAIRS.forEach((pr,i)=>{bits.push(wqfn[i]===w16n[pr[1]]?1:0);});
@@ -584,7 +608,7 @@ function decodePolla(s){
   let v=parseInt(parts[4],16);
   const bits=[];for(let i=31;i>=0;i--){bits.push((v>>>i)&1);}
   let bi=0;
-  const r32t=R32.map(fx=>({t1:resolveSpecFor(fx.t1,pk,th),t2:resolveSpecFor(fx.t2,pk,th)}));
+  const r32t=R32.map(fx=>({t1:resolveSpecFor(fx.t1,pk,th,fx.id),t2:resolveSpecFor(fx.t2,pk,th,fx.id)}));
   const w32n=r32t.map(m=>{const b=bits[bi++];const t=b?m.t2:m.t1;return t?t.n:null;});
   const w16n=R16_PAIRS.map(pr=>{const b=bits[bi++];return b?w32n[pr[1]]:w32n[pr[0]];});
   const wqfn=QF_PAIRS.map(pr=>{const b=bits[bi++];return b?w16n[pr[1]]:w16n[pr[0]];});
