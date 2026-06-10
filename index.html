@@ -469,13 +469,19 @@ async function renderGuardar(){
   const ok=done===GK.length;
   let h=`<div class="save-panel"><h2 style="font-family:'Impact','Arial Narrow',Arial,sans-serif;font-size:22px;color:var(--gold);letter-spacing:.04em;margin-bottom:1rem">Tu predicción</h2>`;
   if(mySubmission){
-    h+=`<div class="scard" style="margin-top:0;border-color:var(--gold)"><h3>🔒 Polla cerrada</h3>
-      <p style="font-size:12px;color:var(--text)">Cerraste tu polla como <strong>${esc(mySubmission.name)}</strong> el ${new Date(mySubmission.ts).toLocaleString("es")}. Ya no se puede modificar.</p>
-      <p style="font-size:12px;color:var(--muted);margin-top:6px">Último paso: mándasela al organizador por WhatsApp 👇</p>
-      <div class="btn-row" style="margin-top:8px">
-        <button class="sbtn btn-gold" onclick="shareWhatsApp()">📲 Enviar por WhatsApp</button>
-        <button class="sbtn btn-sec" onclick="copyShare()">📋 Copiar mensaje</button>
-      </div></div>`;
+    if(mySubmission.sent==="server"){
+      h+=`<div class="scard" style="margin-top:0;border-color:var(--gold)"><h3>🔒 Polla registrada</h3>
+        <p style="font-size:12px;color:var(--text)">Tu polla quedó registrada en el sitio como <strong>${esc(mySubmission.name)}</strong> el ${new Date(mySubmission.ts).toLocaleString("es")}. Ya no se puede modificar. ¡Suerte! 🍀</p></div>`;
+    }else{
+      h+=`<div class="scard" style="margin-top:0;border-color:var(--gold)"><h3>🔒 Polla cerrada</h3>
+        <p style="font-size:12px;color:var(--text)">Cerraste tu polla como <strong>${esc(mySubmission.name)}</strong> el ${new Date(mySubmission.ts).toLocaleString("es")}. Ya no se puede modificar.</p>
+        <p style="font-size:12px;color:var(--muted);margin-top:6px">${serverOn()?"No se pudo registrar en el sitio. Reintenta o mándala por WhatsApp al organizador 👇":"Último paso: mándasela al organizador por WhatsApp 👇"}</p>
+        <div class="btn-row" style="margin-top:8px">
+          ${serverOn()?'<button class="sbtn btn-gold" onclick="retryServer()">🔄 Reintentar registro en el sitio</button>':''}
+          <button class="sbtn ${serverOn()?'btn-sec':'btn-gold'}" onclick="shareWhatsApp()">📲 Enviar por WhatsApp</button>
+          <button class="sbtn btn-sec" onclick="copyShare()">📋 Copiar mensaje</button>
+        </div></div>`;
+    }
   }
   if(!ok) h+=`<div style="background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius);padding:.9rem;color:var(--muted);font-size:12px">⚠️ Faltan <strong style="color:var(--text)">${GK.length-done} grupos</strong> por completar.</div>`;
   else {
@@ -509,7 +515,9 @@ async function renderGuardar(){
 }
 
 // ── ENVÍO POR WHATSAPP + PANEL ORGANIZADOR ──────────────────────────────────
-const ADMIN_KEY="corsan2026";           // ← clave del organizador (cámbiala aquí)
+// ⚙️ CONFIGURACIÓN: pega aquí la URL de tu Google Apps Script (termina en /exec)
+const ENDPOINT="https://script.google.com/macros/s/AKfycbw5Vyj8oNMofMaYurYiTe7c5FzbM2PirIjw_5r85ruXVIEWX7M3AOr42gi4ISkPw1Op/exec";
+const serverOn=()=>ENDPOINT.startsWith("https://");
 const SENT_KEY="polla26v5_sent";
 const ADMIN_STORE="polla26v5_admin";
 let mySubmission=null;
@@ -609,13 +617,52 @@ async function submitPolla(){
   if(done!==GK.length){setMsg("msg-err","⚠️ Completa los "+GK.length+" grupos antes de enviar.");return;}
   if(thirdCount()!==MAX_THIRDS){setMsg("msg-err","⚠️ Debes marcar exactamente "+MAX_THIRDS+" terceros (llevas "+thirdCount()+").");return;}
   if(!champ){setMsg("msg-err","⚠️ Completa el bracket hasta elegir campeón antes de enviar.");return;}
-  if(!confirm('¿Enviar tu polla como "'+name+'"?\n\n🔒 Una vez enviada NO se puede modificar.\nDespués deberás mandar el mensaje por WhatsApp al organizador.'))return;
+  if(!confirm('¿Enviar tu polla como "'+name+'"?\n\n🔒 Una vez enviada NO se puede modificar.'))return;
   const d=buildData();
+  if(serverOn()){
+    setMsg("","Enviando al sitio...");
+    try{
+      const res=await fetch(ENDPOINT,{method:"POST",body:JSON.stringify({name:d.name,code:encodePolla(d)})});
+      const j=await res.json();
+      if(j&&j.ok){
+        d.sent="server";
+        try{localStorage.setItem(SENT_KEY,JSON.stringify(d));}catch(e){}
+        mySubmission=d;
+        await renderGuardar();
+        setMsg("msg-ok","✅ ¡Polla registrada! Quedó guardada en el sitio el "+new Date(d.ts).toLocaleString("es")+" a nombre de "+d.name+". Ya no se puede modificar.");
+        return;
+      }
+      if(j&&j.error==="duplicado"){setMsg("msg-err","🔒 Ya existe una polla registrada con el nombre \""+name+"\". Si no fuiste tú, usa otro nombre (ej. con apellido).");return;}
+      setMsg("msg-err","⚠️ El sitio respondió con un error. Intenta de nuevo en un momento.");
+      return;
+    }catch(e){
+      setMsg("msg-err","⚠️ No se pudo conectar con el sitio. Revisa tu internet e intenta de nuevo. Si sigue fallando, usa \"Copiar mensaje\" y mándala por WhatsApp al organizador.");
+      try{localStorage.setItem(SENT_KEY,JSON.stringify(d));}catch(e2){}
+      mySubmission=d;
+      await renderGuardar();
+      return;
+    }
+  }
+  // sin servidor configurado: flujo por WhatsApp
   try{localStorage.setItem(SENT_KEY,JSON.stringify(d));}catch(e){}
   mySubmission=d;
   await renderGuardar();
-  const m=document.getElementById("smsg");
-  if(m){m.className="msg-ok";m.textContent="✅ Polla cerrada el "+new Date(d.ts).toLocaleString("es")+". Ahora mándala por WhatsApp al organizador 👇";}
+  setMsg("msg-ok","✅ Polla cerrada el "+new Date(d.ts).toLocaleString("es")+". Ahora mándala por WhatsApp al organizador 👇");
+}
+async function retryServer(){
+  if(!mySubmission||mySubmission.sent==="server"||!serverOn())return;
+  const setMsg=(cls,txt)=>{const m=document.getElementById("smsg");if(m){m.className=cls;m.textContent=txt;}};
+  setMsg("","Reintentando...");
+  try{
+    const res=await fetch(ENDPOINT,{method:"POST",body:JSON.stringify({name:mySubmission.name,code:encodePolla(mySubmission)})});
+    const j=await res.json();
+    if(j&&(j.ok||j.error==="duplicado")){
+      mySubmission.sent="server";
+      try{localStorage.setItem(SENT_KEY,JSON.stringify(mySubmission));}catch(e){}
+      await renderGuardar();
+      setMsg("msg-ok","✅ ¡Listo! Tu polla quedó registrada en el sitio.");
+    }else setMsg("msg-err","⚠️ Sigue fallando. Usa el botón de WhatsApp como respaldo.");
+  }catch(e){setMsg("msg-err","⚠️ Sin conexión con el sitio. Usa el botón de WhatsApp como respaldo.");}
 }
 function shareWhatsApp(){
   if(!mySubmission)return;
@@ -642,31 +689,63 @@ function detailHtml(d){
 function toggleDet(i){const d=document.getElementById("det"+i);if(d)d.style.display=d.style.display==="none"?"block":"none";}
 
 // ── PANEL ORGANIZADOR (oculto tras clave) ───────────────────────────────────
-function adminUnlocked(){try{return sessionStorage.getItem("polla26v5_adminok")==="1";}catch(e){return false;}}
+function adminKeyGet(){try{return sessionStorage.getItem("polla26v5_adminkey")||"";}catch(e){return "";}}
+function adminKeySet(k){try{sessionStorage.setItem("polla26v5_adminkey",k);}catch(e){}}
 function adminEntries(){try{return JSON.parse(localStorage.getItem(ADMIN_STORE))||[];}catch(e){return [];}}
 function adminSave(list){try{localStorage.setItem(ADMIN_STORE,JSON.stringify(list));}catch(e){}}
-function adminLogin(){
-  const v=(document.getElementById("adminKey")||{}).value||"";
-  if(v===ADMIN_KEY){try{sessionStorage.setItem("polla26v5_adminok","1");}catch(e){}renderParticipantes();}
-  else{const m=document.getElementById("adminMsg");if(m){m.className="msg-err";m.textContent="Clave incorrecta.";}}
+let serverEntries=[];
+async function fetchServerList(key){
+  const res=await fetch(ENDPOINT+"?key="+encodeURIComponent(key)+"&action=list");
+  const j=await res.json();
+  if(!j||!j.ok)throw new Error(j&&j.error?j.error:"error");
+  const out=[];
+  (j.rows||[]).forEach(r=>{
+    try{const d=decodePolla(String(r.code));d.serverDate=r.fecha;out.push(d);}catch(e){}
+  });
+  out.sort((a,b)=>(a.ts||0)-(b.ts||0));
+  return out;
 }
+async function adminLogin(){
+  const v=((document.getElementById("adminKey")||{}).value||"").trim();
+  const m=document.getElementById("adminMsg");
+  if(!v){if(m){m.className="msg-err";m.textContent="Escribe la clave.";}return;}
+  if(!serverOn()){if(m){m.className="msg-err";m.textContent="⚠️ El sitio no tiene configurado el registro (falta la URL del script).";}return;}
+  if(m){m.className="";m.textContent="Verificando...";}
+  try{
+    serverEntries=await fetchServerList(v);
+    adminKeySet(v);
+    renderParticipantes();
+  }catch(e){
+    if(m){m.className="msg-err";m.textContent=String(e.message).includes("clave")?"Clave incorrecta.":"⚠️ No se pudo conectar. Intenta de nuevo.";}
+  }
+}
+async function adminRefresh(){
+  const key=adminKeyGet();if(!key)return;
+  const m=document.getElementById("adminMsg");
+  if(m){m.className="";m.textContent="Actualizando...";}
+  try{serverEntries=await fetchServerList(key);renderParticipantes();}
+  catch(e){
+    if(String(e.message).includes("clave")){adminKeySet("");renderParticipantes();return;}
+    if(m){m.className="msg-err";m.textContent="⚠️ No se pudo actualizar.";}
+  }
+}
+function adminLogout(){adminKeySet("");serverEntries=[];renderParticipantes();}
 function adminImport(){
   const ta=document.getElementById("adminPaste");
-  const m=document.getElementById("adminMsg");
   if(!ta)return;
   const txt=ta.value||"";
   const found=[];
   const re=/##POLLA##\s*([A-Za-z0-9+\/=._\-\s]+?)\s*##FIN##/g;
   let match;
   while((match=re.exec(txt))!==null){found.push(match[1]);}
-  if(!found.length && txt.trim()) found.push(txt.trim());   // permitir pegar solo el código
+  if(!found.length && txt.trim()) found.push(txt.trim());
   let list=adminEntries(); let added=0,dup=0,bad=0;
+  const allNames=()=>list.concat(serverEntries).map(x=>(x.name||"").trim().toLowerCase());
   for(const code of found){
     try{
       const d=decodePolla(code);
       if(!d||!d.name||!d.picks)throw 0;
-      const k=d.name.trim().toLowerCase();
-      if(list.some(x=>(x.name||"").trim().toLowerCase()===k)){dup++;continue;}
+      if(allNames().includes(d.name.trim().toLowerCase())){dup++;continue;}
       list.push(d);added++;
     }catch(e){bad++;}
   }
@@ -677,11 +756,16 @@ function adminImport(){
   if(m2){m2.className=added?"msg-ok":"msg-err";m2.textContent=`${added} agregada(s)`+(dup?`, ${dup} repetida(s) ignorada(s)`:"")+(bad?`, ${bad} código(s) inválido(s)`:"")+".";}
 }
 function adminDelete(i){
-  if(!confirm("¿Eliminar esta polla de tu lista?"))return;
+  if(!confirm("¿Eliminar esta polla importada manualmente?"))return;
   const list=adminEntries();list.splice(i,1);adminSave(list);renderParticipantes();
 }
+function allParticipants(){
+  return serverEntries.map(d=>({d,src:"server"}))
+    .concat(adminEntries().map((d,i)=>({d,src:"manual",idx:i})))
+    .sort((a,b)=>(a.d.ts||0)-(b.d.ts||0));
+}
 function adminExport(){
-  const list=adminEntries();
+  const list=allParticipants().map(x=>x.d);
   let t="POLLA MUNDIAL 2026 — PARTICIPANTES\n"+"=".repeat(40)+"\n";
   list.forEach((d,i)=>{
     const c=d.champ?findT(d.champ):null,b=d.bronze?findT(d.bronze):null,ru=runnerUp(d);
@@ -693,7 +777,7 @@ function adminExport(){
 async function renderParticipantes(){
   const el=document.getElementById("tab-participantes");
   const head=`<h2 style="font-family:'Impact','Arial Narrow',Arial,sans-serif;font-size:22px;color:var(--gold);letter-spacing:.04em;margin-bottom:1rem">Organizador</h2>`;
-  if(!adminUnlocked()){
+  if(!adminKeyGet()){
     el.innerHTML=`<div class="save-panel">${head}
       <div class="scard" style="margin-top:0"><h3>🔐 Acceso restringido</h3>
         <p style="color:var(--muted);font-size:12px;margin-bottom:8px">Esta sección es solo para el organizador de la polla.</p>
@@ -704,34 +788,37 @@ async function renderParticipantes(){
       </div></div>`;
     return;
   }
-  const list=adminEntries();
+  const items=allParticipants();
   let h=`<div class="save-panel">${head}
-    <div class="scard" style="margin-top:0"><h3>📥 Importar pollas recibidas</h3>
-      <p style="color:var(--muted);font-size:11px;margin-bottom:6px">Pega aquí los mensajes de WhatsApp que te mandaron (puedes pegar varios juntos). El sistema detecta los códigos ##POLLA## automáticamente.</p>
-      <textarea id="adminPaste" rows="4" style="width:100%;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--radius);padding:8px;color:var(--text);font-size:12px;font-family:monospace"></textarea>
-      <div class="btn-row" style="margin-top:8px">
-        <button class="sbtn btn-gold" onclick="adminImport()">➕ Agregar a la lista</button>
-        <button class="sbtn btn-sec" onclick="adminExport()">📋 Copiar lista completa</button>
-      </div><div id="adminMsg"></div>
-    </div>
-    <div class="scard" style="margin-top:10px"><h3>👥 Participantes (${list.length})</h3>`;
-  if(!list.length)h+=`<p style="color:var(--muted);font-size:12px">Aún no has importado ninguna polla.</p>`;
-  list.forEach((d,i)=>{
+    <div class="btn-row" style="margin-top:0">
+      <button class="sbtn btn-gold" onclick="adminRefresh()">🔄 Actualizar</button>
+      <button class="sbtn btn-sec" onclick="adminExport()">📋 Copiar lista completa</button>
+      <button class="sbtn btn-sec" onclick="adminLogout()">Salir</button>
+    </div><div id="adminMsg"></div>
+    <div class="scard" style="margin-top:10px"><h3>👥 Participantes (${items.length})</h3>`;
+  if(!items.length)h+=`<p style="color:var(--muted);font-size:12px">Nadie ha enviado su polla todavía.</p>`;
+  items.forEach((it,i)=>{
+    const d=it.d;
     const c=d.champ?findT(d.champ):null,b=d.bronze?findT(d.bronze):null,ru=runnerUp(d);
     h+=`<div style="border-top:1px solid var(--border);padding:8px 0">
       <div style="display:flex;justify-content:space-between;align-items:baseline;gap:8px;flex-wrap:wrap">
-        <strong style="font-size:13px">${esc(d.name||"Sin nombre")}</strong>
+        <strong style="font-size:13px">${esc(d.name||"Sin nombre")}${it.src==="manual"?' <span style="color:var(--muted);font-size:10px">(manual)</span>':''}</strong>
         <span style="color:var(--muted);font-size:11px">🔒 ${new Date(d.ts).toLocaleString("es")}</span>
       </div>
       <div style="font-size:12px;margin-top:3px">🏆 ${c?c.f+" "+c.n:"—"} · 🥈 ${ru?ru.f+" "+ru.n:"—"} · 🥉 ${b?b.f+" "+b.n:"—"}</div>
       <div style="margin-top:5px;display:flex;gap:6px">
         <button class="sbtn btn-sec" style="padding:4px 10px;font-size:11px" onclick="toggleDet(${i})">Ver grupos</button>
-        <button class="sbtn btn-sec" style="padding:4px 10px;font-size:11px" onclick="adminDelete(${i})">🗑</button>
+        ${it.src==="manual"?`<button class="sbtn btn-sec" style="padding:4px 10px;font-size:11px" onclick="adminDelete(${it.idx})">🗑</button>`:''}
       </div>
       <div id="det${i}" style="display:none;margin-top:6px">${detailHtml(d)}</div>
     </div>`;
   });
-  h+=`</div></div>`;
+  h+=`</div>
+    <div class="scard" style="margin-top:10px"><h3>📥 Importación manual (respaldo)</h3>
+      <p style="color:var(--muted);font-size:11px;margin-bottom:6px">Solo si alguien te mandó su polla por WhatsApp porque el registro automático le falló: pega aquí el mensaje con el código ##POLLA##.</p>
+      <textarea id="adminPaste" rows="3" style="width:100%;background:var(--bg2);border:1px solid var(--border2);border-radius:var(--radius);padding:8px;color:var(--text);font-size:12px;font-family:monospace"></textarea>
+      <div class="btn-row" style="margin-top:8px"><button class="sbtn btn-sec" onclick="adminImport()">➕ Agregar</button></div>
+    </div></div>`;
   el.innerHTML=h;
 }
 
